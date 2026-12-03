@@ -104,12 +104,16 @@ const audioPanelTitle = document.getElementById("audioPanelTitle");
 const audioTrackList = document.getElementById("audioTrackList");
 const subtitleTrackList = document.getElementById("subtitleTrackList");
 const subtitlePanelTitle = document.getElementById("subtitlePanelTitle");
+const subtitleSyncStatus = document.getElementById("subtitleSyncStatus");
 const subtitleLanguageRailTitle = document.getElementById("subtitleLanguageRailTitle");
 const subtitleOptionsRailTitle = document.getElementById("subtitleOptionsRailTitle");
 const subtitleStyleRail = document.getElementById("subtitleStyleRail");
 const subtitleStyleRailTitle = document.getElementById("subtitleStyleRailTitle");
 const addonSubtitleList = document.getElementById("addonSubtitleList");
 const subtitleStylePanel = document.getElementById("subtitleStylePanel");
+const customSubtitleStyleSection = document.getElementById("customSubtitleStyleSection");
+const customSubtitleStyleLabel = document.getElementById("customSubtitleStyleLabel");
+const customSubtitleStyleToggle = document.getElementById("customSubtitleStyleToggle");
 const subtitleDelayLabel = document.getElementById("subtitleDelayLabel");
 const subtitleDelayMinus = document.getElementById("subtitleDelayMinus");
 const subtitleDelayValue = document.getElementById("subtitleDelayValue");
@@ -245,6 +249,10 @@ let state = {
   pauseLabel: "Pause",
   closeLabel: "Close player",
   lockLabel: "Lock player controls",
+  muteLabel: "Mute",
+  unmuteLabel: "Unmute",
+  showRemainingTimeLabel: "Show remaining time",
+  showElapsedTimeLabel: "Show elapsed time",
   unlockLabel: "Unlock player controls",
   submitIntroLabel: "Submit Intro",
   videoSettingsLabel: "Video settings",
@@ -282,6 +290,7 @@ let state = {
   subtitleBuiltInTabLabel: "Built-in",
   subtitleAddonsTabLabel: "Addons",
   subtitleStyleTabLabel: "Style",
+  customSubtitleStyleLabel: "Customize ASS/SSA styling",
   forcedLabel: "Forced",
   noneLabel: "None",
   fetchSubtitlesLabel: "Click to fetch subtitles",
@@ -383,6 +392,8 @@ let state = {
   isLoadingAddonSubtitles: false,
   selectedAddonSubtitleId: "",
   useCustomSubtitles: false,
+  showCustomSubtitleStyleToggle: false,
+  customSubtitleStylingEnabled: false,
   subtitleDelayMs: 0,
   hasSelectedAddonSubtitle: false,
   subtitleAutoSyncCapturedPositionMs: -1,
@@ -430,6 +441,13 @@ let pendingIsPlaying = null;
 let pendingPlaybackTimer = 0;
 let lastNativeIsPlaying = true;
 let suppressNextPointerToggleClick = false;
+let pendingCustomSubtitleStyling = null;
+let pendingCustomSubtitleStylingTimer = 0;
+const clearPendingCustomSubtitleStyling = () => {
+  pendingCustomSubtitleStyling = null;
+  window.clearTimeout(pendingCustomSubtitleStylingTimer);
+  pendingCustomSubtitleStylingTimer = 0;
+};
 let pendingSpeedIndex = null;
 let pendingSpeedTimer = 0;
 let submitIntroDraft = {
@@ -609,7 +627,7 @@ const syncVolumeControl = () => {
   volumeSlider.setAttribute("title", label);
   volumeIcon.setAttribute("href", percent === 0 ? "#icon-volume-muted" : "#icon-volume");
   if (volumeButton) {
-    const btnLabel = percent === 0 ? "Unmute" : "Mute";
+    const btnLabel = percent === 0 ? (state.unmuteLabel || "Unmute") : (state.muteLabel || "Mute");
     volumeButton.setAttribute("aria-label", btnLabel);
     volumeButton.setAttribute("title", btnLabel);
   }
@@ -1351,6 +1369,7 @@ const closePlayerModal = (notifyDismiss = false, animated = true) => {
   const closingModal = activeModal;
   activeModal = "";
   partyPopoverAnchoredToPill = false;
+  clearPendingCustomSubtitleStyling();
   if (fontPickerOpen) setFontPickerOpen(false);
   modalElements.forEach(modal => {
     setModalVisibility(modal, false, animated);
@@ -1446,7 +1465,7 @@ const speedOptions = [
   { value: 0.25, label: "0.25x" },
   { value: 0.5, label: "0.5x" },
   { value: 0.75, label: "0.75x" },
-  { value: 1.0, label: "1x (Normal)" },
+  { value: 1.0, label: "1x" },
   { value: 1.25, label: "1.25x" },
   { value: 1.5, label: "1.5x" },
   { value: 1.75, label: "1.75x" },
@@ -1566,6 +1585,7 @@ const subtitleSelectionOptions = () => normalizeItems(state.subtitleOptionItems)
   sourceLabel: String(item.sourceLabel || ""),
   title: String(item.title || ""),
   metadata: String(item.metadata || ""),
+  formatBadge: String(item.formatBadge || ""),
   selected: Boolean(item.isSelected),
   autoSynced: Boolean(item.isAutoSynced),
   index: Number(item.index) || 0,
@@ -1590,6 +1610,7 @@ const resetSubtitleSelectionState = () => {
     ? selectedLanguageKey
     : (selected ? selected.languageKey : "__off__");
   pendingSubtitleOptionId = String(state.selectedSubtitleOptionId || (selected ? selected.id : ""));
+  clearPendingCustomSubtitleStyling();
 };
 
 const appendSubtitleLanguageRow = item => {
@@ -1601,6 +1622,7 @@ const appendSubtitleLanguageRow = item => {
     activeSubtitleLanguageKey = item.key;
     const options = subtitleSelectionOptions().filter(option => option.languageKey === item.key);
     pendingSubtitleOptionId = options.some(option => option.id === pendingSubtitleOptionId) ? pendingSubtitleOptionId : "";
+    clearPendingCustomSubtitleStyling();
     showHiddenSubtitles();
     if (item.key === "__off__") send("selectBuiltInSubtitleTrack", -1);
     renderSubtitleModal();
@@ -1632,6 +1654,7 @@ const appendSubtitleOptionRow = option => {
   row.addEventListener("click", event => {
     event.stopPropagation();
     pendingSubtitleOptionId = option.id;
+    clearPendingCustomSubtitleStyling();
     showHiddenSubtitles();
     if (option.kind === "builtIn") send("selectBuiltInSubtitleTrack", option.index);
     else send("selectAddonSubtitle", option.index);
@@ -1655,10 +1678,19 @@ const appendSubtitleOptionRow = option => {
     sourceRow.appendChild(chip);
   }
   copy.appendChild(sourceRow);
+  const titleRow = document.createElement("span");
+  titleRow.className = "subtitle-option-title-row";
   const title = document.createElement("span");
   title.className = "subtitle-option-title";
   title.textContent = option.title;
-  copy.appendChild(title);
+  titleRow.appendChild(title);
+  if (option.formatBadge) {
+    const badge = document.createElement("span");
+    badge.className = "subtitle-format-chip";
+    badge.textContent = option.formatBadge;
+    titleRow.appendChild(badge);
+  }
+  copy.appendChild(titleRow);
   if (option.metadata) {
     const metadata = document.createElement("span");
     metadata.className = "subtitle-option-metadata";
@@ -1717,6 +1749,7 @@ const renderSubtitleSelectionRails = () => {
     option.id === pendingSubtitleOptionId || (!pendingSubtitleOptionId && option.selected));
   subtitleStyleRail.hidden = !styleVisible;
   subtitleStyleRail.parentElement.classList.toggle("style-visible", styleVisible);
+  if (!styleVisible && fontPickerOpen) setFontPickerOpen(false);
   if (styleVisible) renderSubtitleStylePanel();
 };
 
@@ -1801,12 +1834,30 @@ const renderAutoSyncCues = () => {
 
 const renderSubtitleStylePanel = () => {
   const style = state.subtitleStyle || {};
+  const pendingOption = pendingSubtitleOptionId && pendingSubtitleOptionId !== String(state.selectedSubtitleOptionId || "")
+    ? subtitleSelectionOptions().find(option => option.id === pendingSubtitleOptionId)
+    : null;
+  const showCustomStyleToggle = pendingOption
+    ? false
+    : state.showCustomSubtitleStyleToggle === true;
+  const storedCustomStyling = state.customSubtitleStylingEnabled === true;
+  if (!showCustomStyleToggle || (pendingCustomSubtitleStyling !== null && pendingCustomSubtitleStyling === storedCustomStyling)) {
+    clearPendingCustomSubtitleStyling();
+  }
+  const customStylingEnabled = pendingCustomSubtitleStyling ?? storedCustomStyling;
   subtitleDelayLabel.textContent = state.subtitleDelayLabel || "Subtitle Delay";
   subtitleDelayValue.textContent = formatDelay(state.subtitleDelayMs);
   subtitleDelayReset.textContent = state.resetLabel || "Reset";
   autoSyncLabel.textContent = state.autoSyncLabel || "Auto Sync";
   autoSyncReload.textContent = state.reloadSmallLabel || "Reload";
   autoSyncCapture.textContent = state.captureLineLabel || "Capture";
+  customSubtitleStyleSection.hidden = !showCustomStyleToggle;
+  customSubtitleStyleLabel.textContent = state.customSubtitleStyleLabel || "Customize ASS/SSA styling";
+  customSubtitleStyleToggle.textContent = customStylingEnabled
+    ? (state.onLabel || "On")
+    : (state.offLabel || "Off");
+  customSubtitleStyleToggle.classList.toggle("primary", customStylingEnabled);
+  customSubtitleStyleToggle.setAttribute("aria-pressed", customStylingEnabled ? "true" : "false");
   fontSizeLabel.textContent = state.fontSizeLabel || "Font Size";
   fontSizeValue.textContent = `${Number(style.fontSizeSp) || 18}px`;
   outlineLabel.textContent = state.outlineLabel || "Outline";
@@ -1904,6 +1955,37 @@ const setFontPickerOpen = open => {
   setModalVisibility(subtitleFontModal, open);
 };
 
+const subtitleSyncStatusIcons = {
+  synced: "icon-check",
+  not_needed: "icon-sync-status-arrow",
+  in_progress: "icon-sync",
+  no_fit: "icon-sync-status-priority",
+  no_reference: "icon-sync-status-minus",
+  failed: "icon-sync-status-close",
+};
+
+const renderSubtitleSyncStatus = () => {
+  const syncState = state.subtitleSyncState || "";
+  subtitleSyncStatus.hidden = !syncState;
+  subtitleModal.classList.toggle("has-sync-status", Boolean(syncState));
+  subtitleSyncStatus.dataset.state = syncState;
+  subtitleSyncStatus.textContent = "";
+  if (!syncState) return;
+  const icon = document.createElement("span");
+  icon.className = "subtitle-sync-status-icon";
+  icon.innerHTML = `<svg aria-hidden="true"><use href="#${subtitleSyncStatusIcons[syncState] || "icon-sync"}"></use></svg>`;
+  const text = document.createElement("span");
+  text.className = "subtitle-sync-status-text";
+  const title = document.createElement("span");
+  title.className = "subtitle-sync-status-title";
+  title.textContent = state.subtitleSyncStatusTitle || "Auto sync status";
+  const label = document.createElement("span");
+  label.className = "subtitle-sync-status-label";
+  label.textContent = state.subtitleSyncStateLabel || "";
+  text.append(title, label);
+  subtitleSyncStatus.append(icon, text);
+};
+
 const renderSubtitleModal = () => {
   subtitlePanelTitle.textContent = state.subtitlesPanelTitle || "Subtitles";
   subtitleLanguageRailTitle.textContent = state.subtitleLanguagesLabel || "Languages";
@@ -1911,6 +1993,7 @@ const renderSubtitleModal = () => {
   subtitleStyleRailTitle.textContent = state.subtitleStyleTabLabel || "Style";
   renderSubtitleSelectionRails();
   if (activeModal === "subtitles") positionActivePopover();
+  renderSubtitleSyncStatus();
 };
 
 const filterRows = document.querySelectorAll(".filter-row");
@@ -1973,6 +2056,23 @@ filterRows.forEach(filterRow => {
 const normalizeItems = items =>
   Array.isArray(items) ? items.filter(item => item && typeof item === "object") : [];
 
+const scrollChildIntoContainer = (container, child, axis = "x", behavior = "instant", blockAlign = "start") => {
+  if (!container || !child) return;
+  if (axis === "x") {
+    const left = Math.max(0, child.offsetLeft - container.offsetLeft);
+    if (behavior === "smooth" && typeof container.scrollTo === "function") {
+      container.scrollTo({ left, behavior: "smooth" });
+    } else {
+      container.scrollLeft = left;
+    }
+    return;
+  }
+  const offset = blockAlign === "center"
+    ? child.offsetTop - container.offsetTop - (container.clientHeight / 2)
+    : child.offsetTop - container.offsetTop;
+  container.scrollTop = Math.max(0, offset);
+};
+
 const appendFilterChip = (container, label, selected, onSelect, isLoading = false, hasError = false) => {
   const chip = document.createElement("button");
   chip.type = "button";
@@ -1988,7 +2088,7 @@ const appendFilterChip = (container, label, selected, onSelect, isLoading = fals
   chip.addEventListener("click", event => {
     event.stopPropagation();
     if (!selected) {
-      chip.scrollIntoView({ behavior: "smooth", container: "nearest", inline: "start" });
+      scrollChildIntoContainer(container, chip, "x", "smooth");
       onSelect();
     }
   });
@@ -2255,8 +2355,7 @@ const renderSourceModal = (modalOpened = false) => {
 
   if (!modalOpened || !sourceVirtualSpacer) {
     window.requestAnimationFrame(() => {
-      sourceFilterList.querySelector(".filter-chip.selected")
-        ?.scrollIntoView({ behavior: "instant", container: "nearest", inline: "start" });
+      scrollChildIntoContainer(sourceFilterList, sourceFilterList.querySelector(".filter-chip.selected"), "x");
     });
   }
 
@@ -2391,8 +2490,7 @@ const renderEpisodeList = (modalOpened = false) => {
 
   if (!modalOpened) {
     window.requestAnimationFrame(() => {
-      seasonFilterList.querySelector(".filter-chip.selected")
-        ?.scrollIntoView({ behavior: "instant", container: "nearest", inline: "start" });
+      scrollChildIntoContainer(seasonFilterList, seasonFilterList.querySelector(".filter-chip.selected"), "x");
     });
   }
 
@@ -2414,7 +2512,7 @@ const renderEpisodeList = (modalOpened = false) => {
     window.requestAnimationFrame(() => {
       const selectedEpisode = episodeList.querySelector(".track-row.episode-row.selected");
       if (selectedEpisode) {
-        selectedEpisode.scrollIntoView({ behavior: "instant", container: "nearest", block: "start" });
+        scrollChildIntoContainer(episodeList, selectedEpisode, "y");
       } else {
         episodeList.scrollTop = 0;
       }
@@ -2443,8 +2541,7 @@ const renderEpisodeStreams = (modalOpened = false) => {
 
   if (!modalOpened && currentEpisodeStreamItems?.length === 0) {
     window.requestAnimationFrame(() => {
-      episodeStreamFilterList.querySelector(".filter-chip.selected")
-        ?.scrollIntoView({ behavior: "instant", container: "nearest", inline: "start" });
+      scrollChildIntoContainer(episodeStreamFilterList, episodeStreamFilterList.querySelector(".filter-chip.selected"), "x");
     });
   }
 
@@ -2680,7 +2777,7 @@ const renderChaptersModal = (modalOpened = false) => {
   });
   if (modalOpened && current >= 0) {
     const row = chapterList.children[current];
-    if (row) row.scrollIntoView({ block: "center" });
+    if (row) scrollChildIntoContainer(chapterList, row, "y", "instant", "center");
   }
 };
 
@@ -2899,7 +2996,7 @@ const syncSkipPromptPlacement = showSkip => {
   ) || 0);
   const hasVisibleNextEpisode = Boolean(nextEpisodeCard && nextEpisodeCard.classList.contains("visible"));
   let targetLift = 0;
-  if (showSkip && (state.controlsVisible || hasVisibleNextEpisode)) {
+  if (showSkip && !state.isInPip && (state.controlsVisible || hasVisibleNextEpisode)) {
     const rootRect = root.getBoundingClientRect();
     const overlayTop = resolveBottomObstructionTop(rootRect);
     const skipPromptHeight = skipPrompt.offsetHeight || skipPrompt.getBoundingClientRect().height;
@@ -3148,6 +3245,9 @@ const renderChrome = () => {
   const bufferedPositionMs = Math.max(0, Number(state.bufferedPositionMs) || 0);
   const isPlaying = Boolean(state.isPlaying);
   const showError = renderPlaybackError();
+  const timeLabelAria = timeLabelShowRemaining
+    ? (state.showElapsedTimeLabel || "Show elapsed time")
+    : (state.showRemainingTimeLabel || "Show remaining time");
   root.classList.toggle("pip-mode", Boolean(state.isInPip));
   root.classList.toggle("chrome-hidden", Boolean(showError || !state.controlsVisible));
   const isPopover = Boolean(popoverConfigByName[activeModal]);
@@ -3180,6 +3280,8 @@ const renderChrome = () => {
   setTextContent(audioLabel, state.audioLabel || "Audio");
   setTextContent(sourcesLabel, state.sourcesLabel || "Sources");
   setTextContent(episodesLabel, state.episodesLabel || "Episodes");
+  setAttr(timeLabel, "aria-label", timeLabelAria);
+  setAttr(timeLabel, "title", timeLabelAria);
   setActionButtonLabel("resize", state.resizeModeLabel || "Fit");
   setActionButtonLabel("speed", state.playbackSpeedLabel || "1x");
   setActionButtonLabel("subtitles", state.subtitlesLabel || "Subs");
@@ -3728,6 +3830,19 @@ autoSyncCapture.addEventListener("click", event => {
   event.stopPropagation();
   send("subtitleAutoSyncCapture", 0);
 });
+customSubtitleStyleToggle.addEventListener("click", event => {
+  event.stopPropagation();
+  if (state.showCustomSubtitleStyleToggle !== true) return;
+  const current = pendingCustomSubtitleStyling ?? (state.customSubtitleStylingEnabled === true);
+  pendingCustomSubtitleStyling = !current;
+  renderSubtitleStylePanel();
+  send("subtitleCustomStyleToggle", 0);
+  window.clearTimeout(pendingCustomSubtitleStylingTimer);
+  pendingCustomSubtitleStylingTimer = window.setTimeout(() => {
+    clearPendingCustomSubtitleStyling();
+    if (activeModal === "subtitles" && !subtitleStyleRail.hidden) renderSubtitleStylePanel();
+  }, 1500);
+});
 fontSizeMinus.addEventListener("click", event => {
   event.stopPropagation();
   send("subtitleFontSizeDelta", -2);
@@ -3812,6 +3927,7 @@ shadowSizePlus.addEventListener("click", event => {
 });
 subtitleStyleReset.addEventListener("click", event => {
   event.stopPropagation();
+  clearPendingCustomSubtitleStyling();
   send("subtitleStyleReset", 0);
 });
 
@@ -4128,17 +4244,9 @@ window.playerUpdate = update => {
   if (typeof volumeLevel === "number" && volumeLevel > 0) {
     preMuteVolumeLevel = volumeLevel;
   }
-  if (subtitleTracksChanged && activeModal === "subtitles") {
-    const selected = selectedSubtitleOption(subtitleSelectionOptions());
-    if (selected) {
-      activeSubtitleLanguageKey = selected.languageKey;
-      pendingSubtitleOptionId = selected.id;
-    }
-  }
   if (unchanged) return;
   renderChrome();
   if ((audioTracksChanged && activeModal === "audio") ||
-      (subtitleTracksChanged && activeModal === "subtitles") ||
       (nativeIsPlaying && activeModal === "chapters")) {
     renderActiveModal();
   }
@@ -4198,6 +4306,10 @@ window.playerControls = nextState => {
       (state.selectedSubtitleOptionId || "") !== previousSelectedSubtitleOptionId)
   ) {
     resetSubtitleSelectionState();
+  }
+  if (state.showCustomSubtitleStyleToggle !== true ||
+      (pendingCustomSubtitleStyling !== null && pendingCustomSubtitleStyling === (state.customSubtitleStylingEnabled === true))) {
+    clearPendingCustomSubtitleStyling();
   }
   const preventModalAutoScrolling = activeModal === "sources" || activeModal === "episodes";
   render(preventModalAutoScrolling);

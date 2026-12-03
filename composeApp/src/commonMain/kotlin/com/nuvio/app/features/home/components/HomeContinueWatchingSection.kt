@@ -782,7 +782,7 @@ private fun ContinueWatchingCard(
                     .fillMaxSize()
                     .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier)
                     .drawWithCache {
-                        val startY = size.height * 0.38f
+                        val startY = size.height * 0.45f
                         val gradient = Brush.verticalGradient(
                             colorStops = arrayOf(
                                 0.0f to Color.Transparent,
@@ -792,14 +792,14 @@ private fun ContinueWatchingCard(
                             startY = startY,
                             endY = size.height,
                         )
-                        val scrimTopLeft = Offset(-2f, startY)
-                        val scrimSize = Size(size.width + 4f, (size.height - startY) + 4f)
+                        val rectTopLeft = Offset(-2f, startY)
+                        val rectSize = Size(size.width + 4f, (size.height - startY) + 4f)
                         onDrawWithContent {
                             drawContent()
                             drawRect(
                                 brush = gradient,
-                                topLeft = scrimTopLeft,
-                                size = scrimSize,
+                                topLeft = rectTopLeft,
+                                size = rectSize,
                             )
                         }
                     },
@@ -976,6 +976,7 @@ private fun ContinueWatchingWideCard(
     val cornerRadiusDp = rememberPosterCardStyleUiState().cornerRadiusDp
     val cornerRadius = resolvedPosterCornerRadius(cornerRadiusDp)
     val cardShape = RoundedCornerShape(cornerRadius)
+    val artworkUrl = item.continueWatchingArtworkUrl(useEpisodeThumbnails)
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val borderColor = if (isDesktop && isHovered) {
@@ -987,7 +988,12 @@ private fun ContinueWatchingWideCard(
         modifier = Modifier
             .nuvioFocusBorder(cardShape)
             .then(if (isDesktop) Modifier.hoverable(interactionSource) else Modifier)
-            .posterCardClickable(onClick = onClick, onLongClick = onLongClick)
+            .posterCardClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                zoomImageUrl = artworkUrl,
+                zoomCornerRadius = cornerRadius,
+            )
             .width(layout.wideCardWidth)
             .height(layout.wideCardHeight)
             .clip(cardShape)
@@ -998,7 +1004,6 @@ private fun ContinueWatchingWideCard(
                 shape = cardShape,
             ),
     ) {
-        val artworkUrl = item.continueWatchingArtworkUrl(useEpisodeThumbnails)
         val shouldBlurArtwork = item.shouldBlurContinueWatchingArtwork(
             blurUnwatchedEpisodes = blurNextUp,
             useEpisodeThumbnails = useEpisodeThumbnails,
@@ -1170,7 +1175,7 @@ private fun ContinueWatchingPosterCard(
                         .fillMaxSize()
                         .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier),
                     contentScale = if (item.isCloudLibraryItem()) ContentScale.Fit else ContentScale.Crop,
-                    desktopImageScaling = NuvioDesktopImageScaling.Poster,
+                    desktopImageScaling = NuvioDesktopImageScaling.Card,
                     desktopAnimation = rememberAnimatedArtworkAnimation(),
                 )
             }
@@ -1285,7 +1290,7 @@ private fun ArtworkPanel(
                     .fillMaxSize()
                     .then(if (blurred) Modifier.blur(18.dp) else Modifier),
                 contentScale = contentScale,
-                desktopImageScaling = NuvioDesktopImageScaling.Poster,
+                desktopImageScaling = NuvioDesktopImageScaling.Card,
                 desktopAnimation = rememberAnimatedArtworkAnimation(),
             )
         }

@@ -58,22 +58,26 @@ internal actual fun NuvioDesktopVerticalScrollbar(
     )
 }
 
+private val DesktopScrollbarShape = RoundedCornerShape(100)
+
 @Composable
 private fun nuvioDesktopScrollbarStyle(backgroundColor: Color?): ScrollbarStyle {
     val tokens = MaterialTheme.nuvio
-    val adaptiveThumbColor = backgroundColor?.let { color ->
-        if (color.luminance() > EqualBlackWhiteContrastLuminance) Color.Black else Color.White
+    return androidx.compose.runtime.remember(backgroundColor, tokens) {
+        val adaptiveThumbColor = backgroundColor?.let { color ->
+            if (color.luminance() > EqualBlackWhiteContrastLuminance) Color.Black else Color.White
+        }
+        ScrollbarStyle(
+            minimalHeight = 48.dp,
+            thickness = 6.dp,
+            shape = RoundedCornerShape(100),
+            hoverDurationMillis = 180,
+            unhoverColor = adaptiveThumbColor?.copy(alpha = 0.72f)
+                ?: tokens.colors.textMuted.copy(alpha = 0.32f),
+            hoverColor = adaptiveThumbColor?.copy(alpha = 0.94f)
+                ?: tokens.colors.accent.copy(alpha = 0.72f),
+        )
     }
-    return ScrollbarStyle(
-        minimalHeight = 48.dp,
-        thickness = 6.dp,
-        shape = RoundedCornerShape(100),
-        hoverDurationMillis = 180,
-        unhoverColor = adaptiveThumbColor?.copy(alpha = 0.72f)
-            ?: tokens.colors.textMuted.copy(alpha = 0.32f),
-        hoverColor = adaptiveThumbColor?.copy(alpha = 0.94f)
-            ?: tokens.colors.accent.copy(alpha = 0.72f),
-    )
 }
 
 private const val EqualBlackWhiteContrastLuminance = 0.179f

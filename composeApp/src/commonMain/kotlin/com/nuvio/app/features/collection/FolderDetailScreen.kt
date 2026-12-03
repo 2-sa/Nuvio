@@ -3,6 +3,8 @@ package com.nuvio.app.features.collection
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.Orientation
+import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -491,7 +493,9 @@ private fun TabbedGridContent(
                         LazyVerticalGrid(
                             columns = gridCells,
                             state = gridState,
-                            modifier = Modifier.fillMaxSize().then(scrollViewportModifier),
+                            modifier = Modifier.fillMaxSize()
+                                .then(scrollViewportModifier)
+                                .nuvioDesktopDragScroll(gridState, Orientation.Vertical),
                             contentPadding = PaddingValues(
                                 start = pageHorizontalPadding,
                                 end = pageHorizontalPadding,
@@ -652,7 +656,10 @@ private fun RowsContent(
         }
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().then(scrollViewportModifier),
+            modifier = Modifier
+                .fillMaxSize()
+                .then(scrollViewportModifier)
+                .nuvioDesktopDragScroll(listState, Orientation.Vertical),
             contentPadding = PaddingValues(
                 bottom = nuvioSafeBottomPadding(18.dp),
             ),

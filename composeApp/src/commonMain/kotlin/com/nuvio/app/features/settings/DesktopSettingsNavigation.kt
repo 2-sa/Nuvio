@@ -75,6 +75,7 @@ import nuvio.composeapp.generated.resources.settings_desktop_ws_system
 import nuvio.composeapp.generated.resources.settings_desktop_ws_system_subtitle
 import nuvio.composeapp.generated.resources.settings_desktop_ws_tracking
 import nuvio.composeapp.generated.resources.settings_integrations_debrid_description
+import nuvio.composeapp.generated.resources.settings_integrations_usenet_description
 import nuvio.composeapp.generated.resources.settings_integrations_mdblist_description
 import nuvio.composeapp.generated.resources.settings_integrations_tmdb_description
 import nuvio.composeapp.generated.resources.settings_playback_page_audio_description
@@ -400,7 +401,12 @@ internal fun resolveDesktopWorkspaceRoute(page: SettingsPage): DesktopSettingsWo
         selectedTab = DesktopSettingsWorkspaceTab.MdbList,
     )
 
-    SettingsPage.Debrid -> DesktopSettingsWorkspaceRoute(
+    SettingsPage.Debrid,
+    SettingsPage.Usenet,
+    SettingsPage.UsenetSorting,
+    SettingsPage.UsenetDiagnostics,
+    SettingsPage.UsenetStats,
+    -> DesktopSettingsWorkspaceRoute(
         workspace = DesktopSettingsWorkspace.DebridServices,
         selectedTab = null,
     )
@@ -480,6 +486,11 @@ internal fun desktopSettingsSubtitleRes(page: SettingsPage): StringResource? = w
     SettingsPage.TmdbEnrichment -> Res.string.settings_integrations_tmdb_description
     SettingsPage.MdbListRatings -> Res.string.settings_integrations_mdblist_description
     SettingsPage.Debrid -> Res.string.settings_integrations_debrid_description
+    SettingsPage.Usenet,
+    SettingsPage.UsenetSorting,
+    SettingsPage.UsenetDiagnostics,
+    SettingsPage.UsenetStats,
+    -> Res.string.settings_integrations_usenet_description
     SettingsPage.TraktAuthentication -> Res.string.compose_settings_root_tracking_description
     SettingsPage.Notifications -> Res.string.compose_settings_root_notifications_description
     SettingsPage.Advanced -> Res.string.compose_settings_root_advanced_description

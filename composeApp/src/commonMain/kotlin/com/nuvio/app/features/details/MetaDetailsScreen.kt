@@ -108,12 +108,15 @@ import com.nuvio.app.core.ui.PosterZoomAnchorHolder
 import com.nuvio.app.core.ui.PosterZoomOverlayAction
 import com.nuvio.app.core.ui.desktopPageHorizontalPaddingForWidth
 import com.nuvio.app.core.ui.nuvio
+import androidx.compose.foundation.gestures.Orientation
 import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import com.nuvio.app.core.ui.nuvioFocusBorder
 import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.ui.TrackingListPickerDialog
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.rememberArtworkBackdrop
+import com.nuvio.app.core.ui.heroStretchOverscroll
+import com.nuvio.app.core.ui.heroStretchZoom
 import com.nuvio.app.core.ui.rememberHeroStretchState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -1258,6 +1261,7 @@ fun MetaDetailsScreen(
                                     heroTrailerReady = false
                                     heroTrailerFinished = true
                                 },
+                                modifier = Modifier.heroStretchZoom { heroStretchState.stretchPx },
                             )
 
                             if (backgroundMode == MetaScreenBackgroundMode.Cinematic) {
@@ -1312,7 +1316,8 @@ fun MetaDetailsScreen(
                                 state = listState,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .nestedScroll(heroStretchState.nestedScrollConnection)
+                                    .heroStretchOverscroll(heroStretchState)
+                                    .nuvioDesktopDragScroll(listState, Orientation.Vertical)
                                     .zIndex(1f),
                             ) {
                                 if (useDesktopDetailLayout) {
@@ -1344,6 +1349,7 @@ fun MetaDetailsScreen(
                                             onWatchedClick = toggleWatched,
                                             onSaveClick = toggleSaved,
                                             onSaveLongClick = openLibraryListPicker,
+                                            stretchPx = { heroStretchState.stretchPx },
                                         )
                                     }
                                     configuredMetaSectionItems(

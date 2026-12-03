@@ -31,12 +31,14 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -94,6 +96,10 @@ import com.nuvio.app.core.ui.themePalette
 import com.nuvio.app.isDesktop
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
+import com.nuvio.app.features.usenet.BuiltInUsenetOrder
+import com.nuvio.app.features.usenet.UsenetNoticeDialog
+import com.nuvio.app.features.usenet.UsenetRepository
+import com.nuvio.app.features.usenet.UsenetSourceConfiguration
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -152,6 +158,17 @@ internal fun AddonsSettingsPageContent(
 
     val uiState by AddonRepository.uiState.collectAsStateWithLifecycle()
     val pendingTrackingConsent by AddonRepository.pendingTrackingConsent.collectAsStateWithLifecycle()
+    // Built-in Usenet is listed among the addons once it has a provider and an indexer.
+    val usenetSources: UsenetSourceConfiguration? = if (UsenetRepository.isSupported) {
+        val usenetState by remember {
+            UsenetRepository.ensureLoaded()
+            UsenetRepository.uiState
+        }.collectAsStateWithLifecycle()
+        usenetState.sources.takeIf { usenetState.loaded && it.configured }
+    } else {
+        null
+    }
+    var showUsenetNotice by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
     val coroutineScope = rememberCoroutineScope()
     var addonUrl by rememberSaveable { mutableStateOf("") }
@@ -288,6 +305,22 @@ internal fun AddonsSettingsPageContent(
                 )
 
                 SectionHeader(stringResource(Res.string.addons_section_installed))
+                val addonUrls = uiState.addons.map { it.manifestUrl }
+                val usenetIndex = usenetSources?.let { BuiltInUsenetOrder.index(addonUrls, it.addonsAbove) }
+                if (usenetSources != null && usenetIndex != null) {
+                    BuiltInUsenetAddonCard(
+                        enabled = usenetSources.enabled,
+                        onMoveUpClick = null,
+                        onMoveDownClick = null,
+                        onEnabledChange = { enabled ->
+                            if (enabled && !usenetSources.firstUseAccepted) {
+                                showUsenetNotice = true
+                            } else {
+                                UsenetRepository.updateSources { it.copy(enabled = enabled) }
+                            }
+                        },
+                    )
+                }
                 if (uiState.addons.isEmpty()) {
                     EmptyStateCard(usePersonalMediaCopy = usePersonalMediaCopy)
                 } else {
@@ -305,6 +338,16 @@ internal fun AddonsSettingsPageContent(
                 }
             }
         }
+    }
+
+    if (showUsenetNotice) {
+        UsenetNoticeDialog(
+            onTurnOn = {
+                showUsenetNotice = false
+                UsenetRepository.updateSources { it.copy(enabled = true, firstUseAccepted = true) }
+            },
+            onDismiss = { showUsenetNotice = false },
+        )
     }
 
     val pendingDeletionUrl = addonPendingDeletionUrl
@@ -1699,6 +1742,93 @@ private fun InstalledAddonCard(
                 }
             }
         }
+    }
+}
+
+/** Built-in Usenet among the addons: its place sets where its results are listed. It has nothing to remove. */
+@Composable
+private fun BuiltInUsenetAddonCard(
+    enabled: Boolean,
+    onMoveUpClick: (() -> Unit)?,
+    onMoveDownClick: (() -> Unit)?,
+    onEnabledChange: (Boolean) -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    val cardShape = RoundedCornerShape(16.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(tokens.colors.surfaceCard)
+            .border(NuvioTokens.Border.thin, tokens.colors.borderSubtle, cardShape)
+            .padding(tokens.spacing.cardPadding),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+        ) {
+            AddonIconBadge(imageUrl = null, icon = Icons.Rounded.Dns, tint = Color(0xFF71BDE8))
+            Spacer(modifier = Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(Res.string.usenet_builtin_addon_title),
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = tokens.colors.textPrimary,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(Res.string.usenet_builtin_addon_desc),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = tokens.colors.textSecondary,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(
+                checked = enabled,
+                onCheckedChange = onEnabledChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    uncheckedTrackColor = MaterialTheme.colorScheme.outlineVariant,
+                ),
+            )
+        }
+        if (onMoveUpClick != null || onMoveDownClick != null) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                onMoveUpClick?.let { onMoveUp ->
+                    IconButton(onClick = onMoveUp) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowUpward,
+                            contentDescription = stringResource(Res.string.addons_move_up),
+                            tint = tokens.colors.textSecondary,
+                        )
+                    }
+                }
+                onMoveDownClick?.let { onMoveDown ->
+                    IconButton(onClick = onMoveDown) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDownward,
+                            contentDescription = stringResource(Res.string.addons_move_down),
+                            tint = tokens.colors.textSecondary,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        HorizontalDivider(color = tokens.colors.borderSubtle)
+        Spacer(modifier = Modifier.height(18.dp))
+        AddonStatusPill(
+            enabled = enabled,
+            isRefreshing = false,
+            hasManifest = true,
+        )
     }
 }
 

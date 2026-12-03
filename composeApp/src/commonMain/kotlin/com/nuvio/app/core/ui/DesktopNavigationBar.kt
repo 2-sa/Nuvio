@@ -29,11 +29,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,6 +58,14 @@ internal data class DesktopHistoryActions(
 
 internal val LocalDesktopHistoryActions = compositionLocalOf { DesktopHistoryActions() }
 
+private val DesktopNavPillShape = RoundedCornerShape(50)
+private val DesktopNavTopSheenBrush = Brush.verticalGradient(
+    listOf(
+        Color.White.copy(alpha = 0.14f),
+        Color.White.copy(alpha = 0.03f),
+        Color.Transparent,
+    ),
+)
 @Composable
 internal fun DesktopNavigationBar(
     items: List<FloatingNavigationItem>,
@@ -84,8 +94,10 @@ internal fun DesktopNavigationBar(
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isHomeSelected = items.first().selected
     val isSettingsSelected = items.last().selected
-    val scrollOffset = scrollState?.totalScrollOffset ?: 0f
-    val isScrolledAwayFromTop = scrollOffset > if (isSettingsSelected) 70f else 35f
+    val scrollThreshold = if (isSettingsSelected) 70f else 35f
+    val isScrolledAwayFromTop by remember(scrollState, scrollThreshold) {
+        derivedStateOf { (scrollState?.totalScrollOffset ?: 0f) > scrollThreshold }
+    }
     val isFrosted = isHovered || profileSwitcherOpen ||
         ((isHomeSelected || isSettingsSelected) && isScrolledAwayFromTop)
     val labelFraction by animateFloatAsState(
@@ -93,7 +105,7 @@ internal fun DesktopNavigationBar(
         animationSpec = tween(140, easing = FastOutSlowInEasing),
         label = "desktop_nav_labels",
     )
-    val surfaceColor by animateColorAsState(
+    val surfaceColorState = animateColorAsState(
         targetValue = if (isFrosted) {
             tokens.colors.surfaceElevated.copy(alpha = 0.84f)
         } else {
@@ -107,7 +119,7 @@ internal fun DesktopNavigationBar(
         animationSpec = tween(140, easing = FastOutSlowInEasing),
         label = "desktop_nav_border",
     )
-    val sheenAlpha by animateFloatAsState(
+    val sheenAlphaState = animateFloatAsState(
         targetValue = if (isFrosted) 1f else 0f,
         animationSpec = tween(140, easing = FastOutSlowInEasing),
         label = "desktop_nav_sheen",
@@ -126,7 +138,7 @@ internal fun DesktopNavigationBar(
                     icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                     contentDescription = "Back",
                     enabled = resolvedCanGoBack && resolvedOnBack != null,
-                    surfaceColor = surfaceColor,
+                    surfaceColor = surfaceColorState.value,
                     borderColor = borderColor,
                     onClick = { resolvedOnBack?.invoke() },
                 )
@@ -134,7 +146,7 @@ internal fun DesktopNavigationBar(
                     icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = "Forward",
                     enabled = resolvedCanGoForward && resolvedOnForward != null,
-                    surfaceColor = surfaceColor,
+                    surfaceColor = surfaceColorState.value,
                     borderColor = borderColor,
                     onClick = { resolvedOnForward?.invoke() },
                 )
@@ -158,11 +170,20 @@ internal fun DesktopNavigationBar(
                 .height(iconSize + 20.dp)
                 .hoverable(interactionSource)
                 .then(if (isDesktop) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier),
+            focusIdForIndex = { index ->
+                "top_nav_" + when (index) {
+                    0 -> "home"
+                    1 -> "search"
+                    2 -> "library"
+                    3 -> "settings"
+                    else -> "item_$index"
+                }
+            },
         ) {
-            val pillShape = RoundedCornerShape(50)
             Box(
-                modifier = Modifier.matchParentSize()
-                    .clip(pillShape)
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(DesktopNavPillShape)
                     .then(
                         if (isFrosted && hazeState != null) {
                             Modifier.hazeEffect(state = hazeState) { blurRadius = 14.dp }
@@ -170,20 +191,17 @@ internal fun DesktopNavigationBar(
                             Modifier
                         },
                     )
-                    .background(surfaceColor)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.14f * sheenAlpha),
-                                Color.White.copy(alpha = 0.03f * sheenAlpha),
-                                Color.Transparent,
-                            ),
-                        ),
-                    )
+                    .drawBehind {
+                        drawRect(surfaceColorState.value)
+                        val sheen = sheenAlphaState.value
+                        if (sheen > 0.005f) {
+                            drawRect(brush = DesktopNavTopSheenBrush, alpha = sheen)
+                        }
+                    }
                     .border(
                         width = 1.dp,
                         color = borderColor,
-                        shape = pillShape,
+                        shape = DesktopNavPillShape,
                     ),
             )
         }

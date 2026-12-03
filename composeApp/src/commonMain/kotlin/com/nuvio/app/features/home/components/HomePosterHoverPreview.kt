@@ -5,6 +5,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,12 +56,9 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.onPointerEvent
-import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -64,7 +66,6 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -75,11 +76,9 @@ import com.nuvio.app.core.ui.NuvioAsyncImage
 import com.nuvio.app.core.ui.NuvioPosterWatchedOverlay
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.PosterZoomOverlayCoordinator
-import com.nuvio.app.core.ui.accentBrush
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.core.ui.secondaryClick
-import com.nuvio.app.core.ui.themePalette
 import com.nuvio.app.core.ui.platformTouchScroll
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.details.components.DetailIconAction
@@ -107,11 +106,12 @@ import nuvio.composeapp.generated.resources.tracking_lists_update_failed
 import org.jetbrains.compose.resources.stringResource
 
 private const val HoverPreviewCloseDelayMillis = 120L
-private const val HoverPreviewEnterDurationMillis = 120
-private const val HoverPreviewExitDurationMillis = 90
+private const val HoverPreviewEnterDurationMillis = 260
+private const val HoverPreviewExitDurationMillis = 170
 private const val HoverTrailerExtractionDebounceMillis = 1_000L
 private val HoverPreviewWidth = 420.dp
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun HomePosterHoverPreview(
     item: MetaPreview,
@@ -119,6 +119,7 @@ internal fun HomePosterHoverPreview(
     onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    anchorInteractionSource: MutableInteractionSource? = null,
     content: @Composable (Modifier) -> Unit,
 ) {
     if (!isDesktop) {
@@ -129,68 +130,84 @@ internal fun HomePosterHoverPreview(
     val posterCardStyle = rememberPosterCardStyleUiState()
     val trailerPlaybackEnabled = AppFeaturePolicy.trailerPlaybackMode == TrailerPlaybackMode.IN_APP &&
         posterCardStyle.hoverPreviewTrailerEnabled
-    if (!posterCardStyle.hoverPreviewEnabled) {
+    if (!posterCardStyle.hoverPreviewEnabled || PosterZoomOverlayCoordinator.isVisible) {
         content(modifier)
         return
     }
 
-    if (PosterZoomOverlayCoordinator.isVisible) {
-        content(modifier)
-        return
+    val resolvedAnchor = anchorInteractionSource ?: remember { MutableInteractionSource() }
+    val anchorHovered by resolvedAnchor.collectIsHoveredAsState()
+    var popupMounted by remember(item.type, item.id) { mutableStateOf(false) }
+    var previewDismissedByScroll by remember(item.type, item.id) { mutableStateOf(false) }
+    var pendingTrackingRemoval by remember(item.type, item.id) {
+        mutableStateOf<PendingTrackingMembershipRemoval?>(null)
     }
 
-    val anchorInteractionSource = remember { MutableInteractionSource() }
-    val anchorHovered by anchorInteractionSource.collectIsHoveredAsState()
-    var overlayActive by remember(item.type, item.id) { mutableStateOf(false) }
+    if (previewDismissedByScroll && !anchorHovered && !popupMounted) {
+        previewDismissedByScroll = false
+    }
+
+    val needsHoverHost = !PosterZoomOverlayCoordinator.isVisible &&
+        ((anchorHovered && !previewDismissedByScroll) || popupMounted)
 
     Box(modifier = modifier) {
-        content(Modifier.hoverable(anchorInteractionSource))
+        content(Modifier.hoverable(resolvedAnchor))
 
-        if (anchorHovered || overlayActive) {
-            HomePosterHoverPreviewOverlay(
+        if (needsHoverHost) {
+            HomePosterHoverPreviewActiveHost(
                 item = item,
                 isWatched = isWatched,
                 anchorHovered = anchorHovered,
-                hoverPreviewOpenDelayMillis = posterCardStyle.hoverPreviewOpenDelayMillis,
+                popupMounted = popupMounted,
+                onPopupMountedChange = { popupMounted = it },
+                previewDismissedByScroll = previewDismissedByScroll,
+                onPreviewDismissedByScrollChange = { previewDismissedByScroll = it },
+                onPendingTrackingRemovalChange = { pendingTrackingRemoval = it },
+                openDelayMillis = posterCardStyle.hoverPreviewOpenDelayMillis,
                 trailerPlaybackEnabled = trailerPlaybackEnabled,
                 trailerSoundEnabled = posterCardStyle.hoverPreviewTrailerSoundEnabled,
                 trailerStartSeconds = posterCardStyle.hoverPreviewTrailerStartSeconds,
                 onClick = onClick,
                 onLongClick = onLongClick,
-                onActiveChanged = { overlayActive = it },
             )
         }
+    }
+
+    pendingTrackingRemoval?.let { pending ->
+        TrackingMembershipRemovalConfirmationHost(
+            pending = pending,
+            onPendingChange = { pendingTrackingRemoval = it },
+        )
     }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun HomePosterHoverPreviewOverlay(
+private fun HomePosterHoverPreviewActiveHost(
     item: MetaPreview,
     isWatched: Boolean,
     anchorHovered: Boolean,
-    hoverPreviewOpenDelayMillis: Int,
+    popupMounted: Boolean,
+    onPopupMountedChange: (Boolean) -> Unit,
+    previewDismissedByScroll: Boolean,
+    onPreviewDismissedByScrollChange: (Boolean) -> Unit,
+    onPendingTrackingRemovalChange: (PendingTrackingMembershipRemoval?) -> Unit,
+    openDelayMillis: Int,
     trailerPlaybackEnabled: Boolean,
     trailerSoundEnabled: Boolean,
     trailerStartSeconds: Int,
     onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)?,
-    onActiveChanged: (Boolean) -> Unit,
 ) {
     val previewInteractionSource = remember { MutableInteractionSource() }
     val previewHovered by previewInteractionSource.collectIsHoveredAsState()
     var previewVisible by remember(item.type, item.id) { mutableStateOf(false) }
-    var popupMounted by remember(item.type, item.id) { mutableStateOf(false) }
-    var previewDismissedByScroll by remember(item.type, item.id) { mutableStateOf(false) }
     var trailerRequestId by remember(item.type, item.id) { mutableIntStateOf(0) }
     var trailerResolutionPending by remember(item.type, item.id) { mutableStateOf(false) }
     var trailerPlaybackSource by remember(item.type, item.id) {
         mutableStateOf<TrailerPlaybackSource?>(null)
     }
     var previewIsSaved by remember(item.type, item.id) { mutableStateOf(false) }
-    var pendingTrackingRemoval by remember(item.type, item.id) {
-        mutableStateOf<PendingTrackingMembershipRemoval?>(null)
-    }
     val actionScope = rememberCoroutineScope()
     val libraryItem = remember(item) { item.toLibraryItem(savedAtEpochMs = 0L) }
     val trackingListsUpdateFailedMessage = stringResource(Res.string.tracking_lists_update_failed)
@@ -202,27 +219,22 @@ private fun HomePosterHoverPreviewOverlay(
         )
     }
 
-    LaunchedEffect(popupMounted, pendingTrackingRemoval) {
-        onActiveChanged(popupMounted || pendingTrackingRemoval != null)
-    }
-
     LaunchedEffect(
         anchorHovered,
         previewHovered,
-        hoverPreviewOpenDelayMillis,
+        openDelayMillis,
         previewDismissedByScroll,
     ) {
         if (previewDismissedByScroll) {
             if (!anchorHovered && !previewHovered) {
-                previewDismissedByScroll = false
+                onPreviewDismissedByScrollChange(false)
             }
             return@LaunchedEffect
         }
         if (anchorHovered || previewHovered) {
             if (!popupMounted) {
-                delay(hoverPreviewOpenDelayMillis.toLong())
-                onActiveChanged(true)
-                popupMounted = true
+                delay(openDelayMillis.toLong())
+                onPopupMountedChange(true)
                 withFrameNanos { }
             }
             previewVisible = true
@@ -230,10 +242,7 @@ private fun HomePosterHoverPreviewOverlay(
             delay(HoverPreviewCloseDelayMillis)
             previewVisible = false
             delay(HoverPreviewExitDurationMillis.toLong())
-            popupMounted = false
-            if (pendingTrackingRemoval == null) {
-                onActiveChanged(false)
-            }
+            onPopupMountedChange(false)
         }
     }
 
@@ -306,13 +315,14 @@ private fun HomePosterHoverPreviewOverlay(
                     operation = { toggleMembership(emptySet()) },
                     onSuccess = { result ->
                         if (result.requiresRemovalConfirmation) {
-                            onActiveChanged(true)
-                            pendingTrackingRemoval = PendingTrackingMembershipRemoval(
-                                itemTitle = libraryItem.name,
-                                confirmations = result.requiredRemovalConfirmations,
-                                retry = toggleMembership,
-                                onApplied = completeUpdate,
-                                onFailure = showFailure,
+                            onPendingTrackingRemovalChange(
+                                PendingTrackingMembershipRemoval(
+                                    itemTitle = libraryItem.name,
+                                    confirmations = result.requiredRemovalConfirmations,
+                                    retry = toggleMembership,
+                                    onApplied = completeUpdate,
+                                    onFailure = showFailure,
+                                ),
                             )
                         } else {
                             completeUpdate(result)
@@ -333,10 +343,31 @@ private fun HomePosterHoverPreviewOverlay(
             AnimatedVisibility(
                 visible = previewVisible,
                 enter = fadeIn(
-                    animationSpec = tween(durationMillis = HoverPreviewEnterDurationMillis),
+                    animationSpec = tween(
+                        durationMillis = HoverPreviewEnterDurationMillis,
+                        easing = NuvioTokens.Motion.decelerate,
+                    ),
+                ) + scaleIn(
+                    animationSpec = tween(
+                        durationMillis = HoverPreviewEnterDurationMillis,
+                        easing = NuvioTokens.Motion.emphasized,
+                    ),
+                    initialScale = 0.9f,
+                ) + slideInVertically(
+                    animationSpec = tween(
+                        durationMillis = HoverPreviewEnterDurationMillis,
+                        easing = NuvioTokens.Motion.decelerate,
+                    ),
+                    initialOffsetY = { height -> height / 18 },
                 ),
                 exit = fadeOut(
-                    animationSpec = tween(durationMillis = HoverPreviewExitDurationMillis),
+                    animationSpec = tween(HoverPreviewExitDurationMillis),
+                ) + scaleOut(
+                    animationSpec = tween(HoverPreviewExitDurationMillis),
+                    targetScale = 0.97f,
+                ) + slideOutVertically(
+                    animationSpec = tween(HoverPreviewExitDurationMillis),
+                    targetOffsetY = { height -> height / 32 },
                 ),
             ) {
                 HomePosterPreviewCard(
@@ -351,12 +382,9 @@ private fun HomePosterHoverPreviewOverlay(
                         .platformTouchScroll()
                         .hoverable(previewInteractionSource)
                         .onPointerEvent(PointerEventType.Scroll) {
-                            previewDismissedByScroll = true
+                            onPreviewDismissedByScrollChange(true)
                             previewVisible = false
-                            popupMounted = false
-                            if (pendingTrackingRemoval == null) {
-                                onActiveChanged(false)
-                            }
+                            onPopupMountedChange(false)
                         },
                     onClick = onClick,
                     onLongClick = onLongClick,
@@ -365,18 +393,6 @@ private fun HomePosterHoverPreviewOverlay(
                 )
             }
         }
-    }
-
-    pendingTrackingRemoval?.let { pending ->
-        TrackingMembershipRemovalConfirmationHost(
-            pending = pending,
-            onPendingChange = { next ->
-                pendingTrackingRemoval = next
-                if (next == null && !popupMounted) {
-                    onActiveChanged(false)
-                }
-            },
-        )
     }
 }
 
@@ -396,9 +412,8 @@ private fun HomePosterPreviewCard(
     onSaveClick: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
-    val palette = MaterialTheme.themePalette
     val shape = RoundedCornerShape(NuvioTokens.Radius.xl)
-    val previewBackground = tokens.colors.surfacePopover
+    val previewBackground = tokens.colors.background
     val clickInteractionSource = remember { MutableInteractionSource() }
     var logoLoadError by remember(item.type, item.id, item.logo) { mutableStateOf(false) }
     val logoUrl = item.logo?.takeIf { it.isNotBlank() && !logoLoadError }
@@ -407,10 +422,10 @@ private fun HomePosterPreviewCard(
         modifier = modifier
             .focusProperties { canFocus = false }
             .width(HoverPreviewWidth)
-            .shadow(elevation = tokens.elevation.overlay, shape = shape)
+            .shadow(tokens.elevation.overlay, shape)
             .clip(shape)
             .background(previewBackground)
-            .border(NuvioTokens.Border.thin, tokens.colors.borderDefault, shape)
+            .border(tokens.borders.hairline, tokens.colors.borderStrong, shape)
             .clickable(
                 interactionSource = clickInteractionSource,
                 indication = null,
@@ -424,7 +439,7 @@ private fun HomePosterPreviewCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .background(tokens.colors.surfaceCard),
+                .background(tokens.colors.surface),
         ) {
             val artworkUrl = item.banner ?: item.poster
             if (!artworkUrl.isNullOrBlank()) {
@@ -480,11 +495,9 @@ private fun HomePosterPreviewCard(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(horizontal = NuvioTokens.Space.s18, vertical = NuvioTokens.Space.s16),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.sp,
-                    ),
+                    style = MaterialTheme.typography.headlineLarge,
                     color = tokens.colors.textPrimary,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -544,32 +557,31 @@ private fun HomePosterPreviewCard(
                     horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s10),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
+                    Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .height(NuvioTokens.Space.s40)
-                            .clip(tokens.shapes.button)
-                            .background(palette.accentBrush())
-                            .pointerHoverIcon(PointerIcon.Hand)
-                            .clickable(role = Role.Button, onClick = onClick)
-                            .padding(horizontal = NuvioTokens.Space.s16),
-                        contentAlignment = Alignment.Center,
+                            .height(NuvioTokens.Space.s40),
+                        color = tokens.colors.accent,
+                        contentColor = tokens.colors.onAccent,
+                        shape = tokens.shapes.button,
                     ) {
                         Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(onClick = onClick)
+                                .padding(horizontal = NuvioTokens.Space.s16),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = stringResource(Res.string.home_view_details),
                                 style = MaterialTheme.typography.labelLarge,
-                                color = tokens.colors.onAccent,
                                 maxLines = 1,
                             )
                             Spacer(modifier = Modifier.width(NuvioTokens.Space.s8))
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                 contentDescription = null,
-                                tint = tokens.colors.onAccent,
                                 modifier = Modifier.size(NuvioTokens.Icon.sm),
                             )
                         }
@@ -618,7 +630,9 @@ private fun MetaPreview.previewMetadataLine(): String =
             ?.let(::formatReleaseDateForDisplay)
             ?.takeIf { it.isNotBlank() }
             ?.let(::add)
-        normalizedPosterRating(imdbRating)
+        imdbRating
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
             ?.let { add("IMDb $it") }
     }.joinToString(" • ")
 

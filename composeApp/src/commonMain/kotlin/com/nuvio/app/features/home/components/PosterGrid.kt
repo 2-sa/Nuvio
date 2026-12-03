@@ -1,5 +1,7 @@
 package com.nuvio.app.features.home.components
 
+import com.nuvio.app.core.ui.nuvioFocusBorder
+import com.nuvio.app.core.ui.rememberAnimatedArtworkAnimation
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -180,20 +182,22 @@ private fun PosterGridTile(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(item.posterShape.posterGridAspectRatio())
-                    .clip(cardShape)
-                    .background(tokens.colors.surfaceCard)
-                    .nuvioCardDepth(
-                        shape = cardShape,
-                        surface = NuvioCardDepthSurface.Posters,
-                    )
-                    .border(width = NuvioTokens.Border.thin, color = borderColor, shape = cardShape)
+                    // Compose focus border must be outside the clickable focus target.
+                    .nuvioFocusBorder(cardShape)
                     .posterCardClickable(
                         onClick = onClick,
                         onLongClick = onLongClick,
                         zoomImageUrl = item.poster,
                         zoomCornerRadius = resolvedCornerRadius,
                         hoverScaleEnabled = false,
-                    ),
+                    )
+                    .clip(cardShape)
+                    .background(tokens.colors.surfaceCard)
+                    .nuvioCardDepth(
+                        shape = cardShape,
+                        surface = NuvioCardDepthSurface.Posters,
+                    )
+                    .border(width = NuvioTokens.Border.thin, color = borderColor, shape = cardShape),
                 contentAlignment = Alignment.Center,
             ) {
                 PosterCardImage(
@@ -201,7 +205,7 @@ private fun PosterGridTile(
                     fallbackImageUrl = item.rawPosterUrl,
                     title = item.name,
                     cardShape = cardShape,
-                    desktopImageScaling = NuvioDesktopImageScaling.Poster,
+                    desktopImageScaling = NuvioDesktopImageScaling.Card,
                     desktopAnimation = if (isDesktop) {
                         rememberAnimatedArtworkAnimation()
                     } else {

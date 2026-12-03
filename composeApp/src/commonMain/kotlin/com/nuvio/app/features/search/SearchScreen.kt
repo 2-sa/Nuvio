@@ -69,6 +69,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.LocalDesktopFloatingTopBarActive
+import com.nuvio.app.controller.ControllerFocusZone
+import com.nuvio.app.controller.ControllerManager
+import com.nuvio.app.controller.controllerFocusable
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.core.ui.Chip
@@ -170,9 +173,14 @@ fun SearchScreen(
         }
     }
 
+    var handledFocusRequests by rememberSaveable { mutableStateOf(0) }
     ScreenActivityEffect(searchFocusRequestCount) { screenActive ->
         if (screenActive && searchFocusRequestCount > 0 && !desktopTopBarActive) {
-            focusRequester.requestFocus()
+            val fresh = searchFocusRequestCount > handledFocusRequests
+            handledFocusRequests = searchFocusRequestCount
+            if (fresh || !ControllerManager.isNavigationActive.value) {
+                focusRequester.requestFocus()
+            }
         }
     }
 

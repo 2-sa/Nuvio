@@ -30,7 +30,7 @@ class HeroStretchOverscrollTest {
 
     @Test
     fun disabledZeroMaxStretchStaysZeroAndFiniteAcrossNestedScrollCallbacks() = runTest {
-        val state = HeroStretchState(this + SteppingFrameClock(), maxStretchPx = 0f) { true }
+        val state = HeroStretchState(this + SteppingFrameClock(), maxStretchPx = 0f, isAtTop = { true }) { true }
         val connection = state.nestedScrollConnection
         val deltas = listOf(120f, -120f, 80f, -80f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)
         val sources = listOf(NestedScrollSource.UserInput, NestedScrollSource.SideEffect)
@@ -74,7 +74,7 @@ class HeroStretchOverscrollTest {
 
     @Test
     fun enabledMaxStretchStretchesWithinBoundsWithoutNaN() = runTest {
-        val state = HeroStretchState(this + SteppingFrameClock(), maxStretchPx = 200f) { true }
+        val state = HeroStretchState(this + SteppingFrameClock(), maxStretchPx = 200f, isAtTop = { true }) { true }
         val connection = state.nestedScrollConnection
 
         fun assertInBounds() {
@@ -126,7 +126,7 @@ class HeroStretchOverscrollTest {
         val sources = listOf(NestedScrollSource.UserInput, NestedScrollSource.SideEffect)
 
         for (invalidMax in invalidMaxValues) {
-            val state = HeroStretchState(this + SteppingFrameClock(), maxStretchPx = invalidMax) { true }
+            val state = HeroStretchState(this + SteppingFrameClock(), maxStretchPx = invalidMax, isAtTop = { true }) { true }
             val connection = state.nestedScrollConnection
 
             fun assertSafelyDisabled() {

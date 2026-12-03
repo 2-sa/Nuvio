@@ -65,6 +65,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -106,6 +109,7 @@ import nuvio.composeapp.generated.resources.shuffle_stop
 import nuvio.composeapp.generated.resources.hero_mark_watched
 import nuvio.composeapp.generated.resources.hero_remove_from_library
 import org.jetbrains.compose.resources.stringResource
+import kotlin.math.roundToInt
 
 @Composable
 fun DesktopDetailBackdrop(
@@ -267,6 +271,7 @@ fun DesktopDetailHero(
     onWatchedClick: () -> Unit,
     onSaveClick: () -> Unit,
     onSaveLongClick: (() -> Unit)?,
+    stretchPx: () -> Float = { 0f },
 ) {
     val tokens = MaterialTheme.nuvio
     val space = NuvioTokens.Space
@@ -281,6 +286,11 @@ fun DesktopDetailHero(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
+            .layout { measurable, constraints ->
+                val stretch = stretchPx().coerceAtLeast(0f).roundToInt()
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height + stretch) { placeable.place(0, stretch) }
+            }
             .heightIn(min = 660.dp)
             .onSizeChanged { onHeightChanged(it.height) },
     ) {
@@ -443,6 +453,7 @@ fun DesktopDetailHero(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .offset { IntOffset(0, -stretchPx().coerceAtLeast(0f).roundToInt()) }
                     .statusBarsPadding()
                     .padding(top = space.s32, end = actionHorizontalInset)
                     .size(40.dp)

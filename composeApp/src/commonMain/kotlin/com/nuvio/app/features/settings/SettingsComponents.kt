@@ -73,6 +73,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -865,7 +870,14 @@ internal fun HomescreenCatalogRow(
                 OutlinedTextField(
                     value = item.customTitle,
                     onValueChange = onTitleChange,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // The row's clickable treats Space as a click, so a Space key event the field leaves
+                        // unconsumed would bubble up and collapse the row while typing.
+                        .onKeyEvent { event ->
+                            event.key == Key.Spacebar &&
+                                (event.type == KeyEventType.KeyDown || event.type == KeyEventType.KeyUp)
+                        },
                     singleLine = true,
                     shape = RoundedCornerShape(NuvioTokens.Radius.lg),
                     label = { Text(stringResource(Res.string.settings_homescreen_display_name)) },
