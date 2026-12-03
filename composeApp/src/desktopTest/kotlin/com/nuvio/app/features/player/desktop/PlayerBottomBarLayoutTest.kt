@@ -224,4 +224,20 @@ class PlayerBottomBarLayoutTest {
         assertTrue(backButtonBlock.contains("border-radius: 10px"), "Back button must use rounded-square radius")
         assertTrue(backButtonBlock.contains("background: transparent"), "Back button must have transparent default background")
     }
+
+    @Test
+    fun `skip prompt anchors on bottom-right above seek bar with matching horizontal padding`() {
+        val css = loadPlayerUiResource("controls.css")
+        val js = loadPlayerUiResource("controls.js")
+
+        val skipPromptIdx = css.indexOf(".skip-prompt {")
+        assertTrue(skipPromptIdx >= 0, "Expected .skip-prompt CSS rule in controls.css")
+        val skipPromptBlock = css.substring(skipPromptIdx, css.indexOf("}", skipPromptIdx))
+        assertTrue(skipPromptBlock.contains("right: var(--hp);"), ".skip-prompt must anchor on right: var(--hp)")
+        assertFalse(skipPromptBlock.contains("left: var(--hp);"), ".skip-prompt must not anchor on left: var(--hp)")
+        assertTrue(
+            js.contains("resolveBottomObstructionTop") && js.contains("seekRow"),
+            "controls.js must keep .skip-prompt lifted above .seek-row and visible right-side overlays",
+        )
+    }
 }

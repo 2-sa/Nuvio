@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.isDesktop
 import kotlinx.coroutines.launch
@@ -131,7 +132,11 @@ fun NuvioDropdownChip(
             DropdownMenu(
                 expanded = isSheetVisible,
                 onDismissRequest = { isSheetVisible = false },
-                modifier = Modifier.platformTouchScroll().widthIn(min = 180.dp, max = 360.dp),
+                offset = DpOffset(0.dp, 6.dp),
+                modifier = Modifier
+                    .platformTouchScroll()
+                    .widthIn(min = 180.dp, max = 360.dp)
+                    .heightIn(max = 280.dp),
                 containerColor = tokens.colors.surfacePopover,
                 shadowElevation = tokens.elevation.overlay,
                 border = BorderStroke(tokens.borders.thin, tokens.colors.borderDefault),

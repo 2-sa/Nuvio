@@ -78,6 +78,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -1349,7 +1350,9 @@ internal fun DesktopFloatingTopBar(
                         if (searchQuery.isEmpty()) {
                             Text(
                                 text = stringResource(Res.string.compose_search_placeholder),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    textDirection = TextDirection.Content,
+                                ),
                                 color = tokens.colors.textMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1366,6 +1369,7 @@ internal fun DesktopFloatingTopBar(
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(
                                 color = tokens.colors.textPrimary,
+                                textDirection = TextDirection.Content,
                             ),
                             cursorBrush = SolidColor(tokens.colors.accent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -1610,7 +1614,9 @@ private fun DesktopFloatingSearchDropdown(
                     )
                     Text(
                         text = term,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            textDirection = TextDirection.Content,
+                        ),
                         color = tokens.colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

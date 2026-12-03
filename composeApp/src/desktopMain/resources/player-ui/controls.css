@@ -633,7 +633,7 @@ button:disabled {
 
 .skip-prompt {
   position: absolute;
-  left: var(--hp);
+  right: var(--hp);
   bottom: calc(var(--overlay-bottom) + var(--skip-prompt-lift, 0px) + env(safe-area-inset-bottom));
   z-index: 7;
   min-width: max-content;

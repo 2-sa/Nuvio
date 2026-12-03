@@ -1,5 +1,6 @@
 const root = document.getElementById("playerRoot");
 const playerHeader = document.querySelector(".header");
+const seekRow = document.querySelector(".seek-row");
 const seekWrap = document.getElementById("seekWrap");
 const seek = document.getElementById("seek");
 const seekTooltip = document.getElementById("seekTooltip");
@@ -2860,13 +2861,30 @@ const resolveSkipPromptBaseBottom = () => {
   return sliderBottom + sliderTouch + 98;
 };
 
-const resolveBottomMetadataTop = rootRect => {
+const rectsHorizontallyOverlap = (a, b, paddingPx = 12) =>
+  a.right > b.left - paddingPx && a.left < b.right + paddingPx;
+
+const resolveBottomObstructionTop = rootRect => {
   let top = Number.POSITIVE_INFINITY;
-  const candidates = [playbackMetadata, chapterTitle, seekWrap];
-  for (const el of candidates) {
+  const skipRect = skipPrompt ? skipPrompt.getBoundingClientRect() : null;
+  const hasSkipWidth = Boolean(skipRect && skipRect.width > 0);
+  const candidates = [];
+  if (state.controlsVisible) {
+    candidates.push(
+      { el: seekRow, checkOverlap: false },
+      { el: seekWrap, checkOverlap: false },
+      { el: playbackMetadata, checkOverlap: true },
+      { el: chapterTitle, checkOverlap: true },
+    );
+  }
+  if (nextEpisodeCard && nextEpisodeCard.classList.contains("visible")) {
+    candidates.push({ el: nextEpisodeCard, checkOverlap: true });
+  }
+  for (const { el, checkOverlap } of candidates) {
     if (!el || el.hidden) continue;
     const rect = el.getBoundingClientRect();
     if (rect.height <= 0 && rect.width <= 0) continue;
+    if (checkOverlap && hasSkipWidth && !rectsHorizontallyOverlap(rect, skipRect)) continue;
     const relTop = rect.top - rootRect.top;
     if (Number.isFinite(relTop) && relTop < top) {
       top = relTop;
@@ -2879,10 +2897,11 @@ const syncSkipPromptPlacement = showSkip => {
   const currentLift = Math.max(0, Number.parseFloat(
     skipPrompt.style.getPropertyValue("--skip-prompt-lift"),
   ) || 0);
+  const hasVisibleNextEpisode = Boolean(nextEpisodeCard && nextEpisodeCard.classList.contains("visible"));
   let targetLift = 0;
-  if (showSkip && state.controlsVisible) {
+  if (showSkip && (state.controlsVisible || hasVisibleNextEpisode)) {
     const rootRect = root.getBoundingClientRect();
-    const overlayTop = resolveBottomMetadataTop(rootRect);
+    const overlayTop = resolveBottomObstructionTop(rootRect);
     const skipPromptHeight = skipPrompt.offsetHeight || skipPrompt.getBoundingClientRect().height;
     if (overlayTop != null && rootRect.height > 0 && skipPromptHeight > 0) {
       targetLift = computeSkipPromptLift({
@@ -2922,7 +2941,7 @@ if (window.ResizeObserver) {
   const skipPromptLayoutObserver = new ResizeObserver(() => {
     scheduleSkipPromptPlacementSync();
   });
-  [progressSection, playbackMetadata, chapterTitle, skipPrompt].forEach(el => {
+  [progressSection, playbackMetadata, chapterTitle, nextEpisodeCard, skipPrompt].forEach(el => {
     if (el) skipPromptLayoutObserver.observe(el);
   });
 }
@@ -2963,7 +2982,6 @@ const renderNativePlaybackPrompts = () => {
   skipPrompt.setAttribute("aria-hidden", showSkip ? "false" : "true");
   skipPrompt.classList.toggle("visible", showSkip);
   skipPrompt.classList.toggle("show-progress", showSkipProgress);
-  syncSkipPromptPlacement(showSkip);
   if (showSkipProgress) {
     startSkipPromptAutoHide();
   } else if (!showSkip || state.controlsVisible || state.skipPromptDismissed) {
@@ -2985,6 +3003,7 @@ const renderNativePlaybackPrompts = () => {
   nextEpisodeCard.classList.toggle("playable", Boolean(state.nextEpisodePlayable));
   nextEpisodeCard.classList.toggle("has-thumb", Boolean(nextThumbUrl));
   nextEpisodeCard.classList.toggle("blur-thumb", blurNextThumb);
+  syncSkipPromptPlacement(showSkip);
 };
 
 const isOpeningOverlayActive = () =>
