@@ -76,6 +76,7 @@ const wchar_t *kMessageWindowClass = L"NuvioPlayerBridgeMessageWindow";
 const wchar_t *kContainerWindowClass = L"NuvioPlayerBridgeContainerWindow";
 constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
 constexpr DWORD kDwmwaUseImmersiveDarkModeLegacy = 19;
+constexpr DWORD kDwmwaTransitionsForceDisabled = 3;
 constexpr DWORD kDwmwaWindowCornerPreference = 33;
 constexpr DWORD kDwmwaBorderColor = 34;
 constexpr DWORD kDwmwaCaptionColor = 35;
@@ -329,30 +330,39 @@ void setBorderlessFullscreen(HWND hwnd, bool fullscreen, int x, int y, int width
         }
 
         RECT fullscreenRect = resolveBorderlessFullscreenRect(hwnd, x, y, width, height);
-        if (IsIconic(hwnd) || IsZoomed(hwnd)) {
-            ShowWindow(hwnd, SW_RESTORE);
-        }
+        BOOL disableTransitions = TRUE;
+        setDwmWindowAttribute(hwnd, kDwmwaTransitionsForceDisabled, &disableTransitions, sizeof(disableTransitions));
 
-        // Every step below (frame change, then the inset nudge) would otherwise repaint the window
-        // while Compose is still laid out at the old framed size, and those intermediate frames are
-        // what shows as a flash on the way into fullscreen. Suppress painting for the whole
-        // transition and draw exactly once at the end.
+        // Every step below (un-minimizing if iconic, frame change, then the inset nudge) would
+        // otherwise repaint the window while Compose is still laid out at the old framed size,
+        // and those intermediate frames are what shows as a flash on the way into fullscreen.
+        // Suppress painting for the whole transition and draw exactly once at the end.
         SendMessageW(hwnd, WM_SETREDRAW, FALSE, 0);
 
+        if (IsIconic(hwnd)) {
+            ShowWindow(hwnd, SW_RESTORE);
+            SendMessageW(hwnd, WM_SETREDRAW, FALSE, 0);
+        }
+
+        // Clear WS_MAXIMIZE directly alongside the frame styles instead of calling
+        // ShowWindow(SW_RESTORE) when maximized: SW_RESTORE would bounce the window through
+        // rcNormalPosition before resizing to fullscreenRect.
         LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        style &= ~(LONG_PTR)(WS_CAPTION | WS_THICKFRAME);
+        style &= ~(LONG_PTR)(WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZE);
         exStyle &= ~(LONG_PTR)(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE);
         SetWindowLongPtrW(hwnd, GWL_STYLE, style);
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exStyle);
 
+        const int fsWidth = static_cast<int>(std::max<LONG>(1, fullscreenRect.right - fullscreenRect.left));
+        const int fsHeight = static_cast<int>(std::max<LONG>(1, fullscreenRect.bottom - fullscreenRect.top));
         SetWindowPos(
             hwnd,
             HWND_TOP,
             fullscreenRect.left,
             fullscreenRect.top,
-            fullscreenRect.right - fullscreenRect.left,
-            fullscreenRect.bottom - fullscreenRect.top,
+            fsWidth,
+            fsHeight,
             SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_NOREDRAW
         );
 
@@ -362,9 +372,7 @@ void setBorderlessFullscreen(HWND hwnd, bool fullscreen, int x, int y, int width
         // out at the old, inset (framed) client size, leaving an unpainted strip on the right and
         // bottom (the "white border"). Nudge the size by 1px to force AWT to recompute insets to
         // zero and re-lay-out its children to fill the borderless client.
-        const int fsWidth = fullscreenRect.right - fullscreenRect.left;
-        const int fsHeight = fullscreenRect.bottom - fullscreenRect.top;
-        SetWindowPos(hwnd, nullptr, 0, 0, fsWidth, fsHeight - 1,
+        SetWindowPos(hwnd, nullptr, 0, 0, fsWidth, std::max(1, fsHeight - 1),
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_NOREDRAW);
         SetWindowPos(hwnd, nullptr, 0, 0, fsWidth, fsHeight,
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_NOREDRAW);
@@ -372,6 +380,9 @@ void setBorderlessFullscreen(HWND hwnd, bool fullscreen, int x, int y, int width
         SendMessageW(hwnd, WM_SETREDRAW, TRUE, 0);
         reapplyDwmWindowChrome(hwnd);
         RedrawWindow(hwnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+
+        disableTransitions = FALSE;
+        setDwmWindowAttribute(hwnd, kDwmwaTransitionsForceDisabled, &disableTransitions, sizeof(disableTransitions));
         return;
     }
 
@@ -388,8 +399,34 @@ void setBorderlessFullscreen(HWND hwnd, bool fullscreen, int x, int y, int width
     }
     if (!hasState) return;
 
-    SetWindowLongPtrW(hwnd, GWL_STYLE, state.style);
+    BOOL disableTransitions = TRUE;
+    setDwmWindowAttribute(hwnd, kDwmwaTransitionsForceDisabled, &disableTransitions, sizeof(disableTransitions));
+
+    state.placement.length = sizeof(WINDOWPLACEMENT);
+    const bool restoreMaximized =
+        state.placement.showCmd == SW_SHOWMAXIMIZED ||
+        (state.placement.showCmd == SW_SHOWMINIMIZED &&
+            (state.placement.flags & WPF_RESTORETOMAXIMIZED) != 0);
+
+    // Restore the framed styles WITHOUT WS_MAXIMIZE before calling SetWindowPlacement:
+    // 1. Keeping WS_MAXIMIZE set while at the fullscreen rect causes SetWindowPlacement to
+    //    see the window as already zoomed and skip resizing to the work area (burying contents
+    //    under the taskbar).
+    // 2. Avoiding an intermediate SetWindowPos/RedrawWindow at fullscreen size and avoiding a
+    //    SW_SHOWNORMAL bounce prevents snapping through rcNormalPosition or flashing the title bar.
+    // 3. Reapplying dark DWM chrome before SetWindowPlacement prevents a default white caption
+    //    frame from flashing when WS_CAPTION returns.
+    LONG_PTR restoredStyle = state.style & ~(LONG_PTR)(WS_MAXIMIZE | WS_MINIMIZE);
+    SetWindowLongPtrW(hwnd, GWL_STYLE, restoredStyle);
     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, state.exStyle);
+    reapplyDwmWindowChrome(hwnd);
+
+    WINDOWPLACEMENT targetPlacement = state.placement;
+    targetPlacement.length = sizeof(WINDOWPLACEMENT);
+    targetPlacement.showCmd = restoreMaximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+    targetPlacement.flags &= ~(UINT)WPF_ASYNCWINDOWPLACEMENT;
+    SetWindowPlacement(hwnd, &targetPlacement);
+
     SetWindowPos(
         hwnd,
         nullptr,
@@ -397,25 +434,14 @@ void setBorderlessFullscreen(HWND hwnd, bool fullscreen, int x, int y, int width
         0,
         0,
         0,
-        SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE
+        SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_NOREDRAW
     );
 
-    // Re-adding the caption re-exposes a default (white) title bar; restore the dark chrome and
-    // force a non-client redraw before the placement change so it never flashes through.
     reapplyDwmWindowChrome(hwnd);
-    RedrawWindow(hwnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE | RDW_UPDATENOW);
+    RedrawWindow(hwnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW | RDW_ALLCHILDREN);
 
-    state.placement.length = sizeof(WINDOWPLACEMENT);
-    const bool restoreMaximized = state.placement.showCmd == SW_SHOWMAXIMIZED;
-    if (restoreMaximized) {
-        WINDOWPLACEMENT normalPlacement = state.placement;
-        normalPlacement.showCmd = SW_SHOWNORMAL;
-        SetWindowPlacement(hwnd, &normalPlacement);
-        ShowWindow(hwnd, SW_MAXIMIZE);
-        return;
-    }
-
-    SetWindowPlacement(hwnd, &state.placement);
+    disableTransitions = FALSE;
+    setDwmWindowAttribute(hwnd, kDwmwaTransitionsForceDisabled, &disableTransitions, sizeof(disableTransitions));
 }
 
 bool containsCaseInsensitive(const std::string &haystack, const std::string &needle) {

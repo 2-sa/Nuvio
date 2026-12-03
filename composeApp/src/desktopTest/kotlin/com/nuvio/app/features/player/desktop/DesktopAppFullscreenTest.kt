@@ -1,8 +1,11 @@
 package com.nuvio.app.features.player.desktop
 
 import androidx.compose.ui.window.WindowPlacement
+import java.awt.Frame
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class DesktopAppFullscreenTest {
     @Test
@@ -90,5 +93,27 @@ class DesktopAppFullscreenTest {
 
         assertEquals(listOf(java.awt.Frame.NORMAL), extendedStates)
         assertEquals(listOf(WindowPlacement.Floating), placements)
+    }
+
+    @Test
+    fun `windows maximized check recognizes MAXIMIZED_BOTH bitmask even with other state bits`() {
+        assertTrue(
+            isWindowsWindowMaximized(
+                extendedState = Frame.MAXIMIZED_BOTH or Frame.ICONIFIED,
+                placement = WindowPlacement.Floating,
+            ),
+        )
+        assertTrue(
+            isWindowsWindowMaximized(
+                extendedState = Frame.NORMAL,
+                placement = WindowPlacement.Maximized,
+            ),
+        )
+        assertFalse(
+            isWindowsWindowMaximized(
+                extendedState = Frame.MAXIMIZED_HORIZ,
+                placement = WindowPlacement.Floating,
+            ),
+        )
     }
 }

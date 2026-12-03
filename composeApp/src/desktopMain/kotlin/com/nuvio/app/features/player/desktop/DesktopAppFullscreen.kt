@@ -191,23 +191,30 @@ internal class DesktopAppFullscreenController {
         val scaleX = transform.scaleX
         val scaleY = transform.scaleY
 
-        val wasMaximized = (window as? Frame)?.extendedState == Frame.MAXIMIZED_BOTH ||
-            windowState.placement == WindowPlacement.Maximized
+        val wasMaximized = isWindowsWindowMaximized(
+            extendedState = (window as? Frame)?.extendedState,
+            placement = windowState.placement,
+        )
 
         val hwnd = AwtNativeViewResolver.resolveNativeViewPointer(window)
-        NativePlayerBridge.setWindowBorderlessFullscreen(
-            windowHwnd = hwnd,
-            fullscreen = true,
-            x = (screenBounds.x * scaleX).toInt(),
-            y = (screenBounds.y * scaleY).toInt(),
-            width = (screenBounds.width * scaleX).toInt(),
-            height = (screenBounds.height * scaleY).toInt(),
-        )
         windowsFullscreenState = WindowsFullscreenState(
             window = window,
             windowHwnd = hwnd,
             wasMaximized = wasMaximized,
         )
+        runCatching {
+            NativePlayerBridge.setWindowBorderlessFullscreen(
+                windowHwnd = hwnd,
+                fullscreen = true,
+                x = (screenBounds.x * scaleX).toInt(),
+                y = (screenBounds.y * scaleY).toInt(),
+                width = (screenBounds.width * scaleX).toInt(),
+                height = (screenBounds.height * scaleY).toInt(),
+            )
+        }.onFailure { error ->
+            windowsFullscreenState = null
+            throw error
+        }
         window.toFront()
         window.requestFocus()
     }
@@ -264,6 +271,13 @@ internal fun applyMacosComposeFullscreenExit(
     clearComposeFullscreen()
     setStatePlacement(targetPlacement)
 }
+
+internal fun isWindowsWindowMaximized(
+    extendedState: Int?,
+    placement: WindowPlacement,
+): Boolean =
+    (extendedState != null && (extendedState and Frame.MAXIMIZED_BOTH) == Frame.MAXIMIZED_BOTH) ||
+        placement == WindowPlacement.Maximized
 
 internal fun applyWindowsFullscreenExit(
     wasMaximized: Boolean,
